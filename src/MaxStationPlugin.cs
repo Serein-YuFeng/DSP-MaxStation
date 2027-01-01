@@ -22,7 +22,7 @@ namespace MaxStation
     {
         public const string Guid = "com.maxstation.dsp";
         public const string Name = "MaxStation";
-        public const string Version = "1.0.3";
+        public const string Version = "1.0.4";
 
         internal static ConfigEntry<KeyboardShortcut> MaxAllKey;
         internal static ManualLogSource Log;
@@ -46,6 +46,9 @@ namespace MaxStation
             "当前星系拉满",
             "全星区拉满"
         };
+
+        // 范围按钮距离窗口底边的布局偏移：贴到底栏，与「信息/设置/运输/配对」同一高度带。
+        private const float ScopeButtonBottomOffset = 12f;
 
         private static GameObject ScopeButtonRoot;
 
@@ -397,7 +400,7 @@ namespace MaxStation
             rootRect.anchorMin = new Vector2(0.5f, 0f);
             rootRect.anchorMax = new Vector2(0.5f, 0f);
             rootRect.pivot = new Vector2(0.5f, 0f);
-            rootRect.anchoredPosition = new Vector2(0f, 52f);
+            rootRect.anchoredPosition = new Vector2(0f, ScopeButtonBottomOffset);
             rootRect.sizeDelta = new Vector2(720f, 40f);
             root.transform.SetAsLastSibling();
 
