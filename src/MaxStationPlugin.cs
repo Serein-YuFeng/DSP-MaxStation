@@ -22,7 +22,7 @@ namespace MaxStation
     {
         public const string Guid = "com.maxstation.dsp";
         public const string Name = "MaxStation";
-        public const string Version = "1.0.6";
+        public const string Version = "1.0.7";
 
         internal static ConfigEntry<KeyboardShortcut> MaxAllKey;
         internal static ManualLogSource Log;
@@ -63,6 +63,15 @@ namespace MaxStation
 
         internal static bool Applying;
 
+        // Shift+点击槽位选中的“样板”：物品与目标数量都取自该槽位当前的上限设定。
+        // 选中后点三个范围按钮之一，范围内同物品槽位会统一设成这个数量。
+        internal static int SelectedItemId;
+        internal static int SelectedItemMax;
+        internal static bool SelectedItemFillToCap;
+        internal static string SelectedItemName = string.Empty;
+
+        private static bool LastControlPanelActive;
+
         private void Awake()
         {
             Log = Logger;
@@ -81,10 +90,18 @@ namespace MaxStation
         private void Update()
         {
             UIControlPanelWindow panel = GetControlPanelWindow();
-            if (panel != null && panel.active)
+            bool panelActive = panel != null && panel.active;
+            if (panelActive)
             {
                 EnsureScopeButtons(panel);
             }
+            else if (LastControlPanelActive)
+            {
+                // 关闭总控面板时收回物品筛选，避免下次误操作。
+                ClearSelectedItem();
+            }
+
+            LastControlPanelActive = panelActive;
 
             if (!MaxAllKey.Value.IsDown())
             {
@@ -375,6 +392,116 @@ namespace MaxStation
             }
         }
 
+        internal static void SelectItemForScope(UIStationStorage ui)
+        {
+            if (!IsValid(ui))
+            {
+                return;
+            }
+
+            StationStore store = ui.station.storage[ui.index];
+            SelectItemForScope(store.itemId, store.max, GetCap(ui));
+        }
+
+        internal static void SelectItemForScope(UIControlPanelStationStorage ui)
+        {
+            if (!IsValid(ui))
+            {
+                return;
+            }
+
+            StationStore store = ui.station.storage[ui.index];
+            SelectItemForScope(store.itemId, store.max, GetCap(ui));
+        }
+
+        private static void SelectItemForScope(int itemId, int targetMax, int sampleCap)
+        {
+            if (itemId <= 0)
+            {
+                ShowTip("MaxStation: 这个槽位还没有配置物品");
+                return;
+            }
+
+            if (SelectedItemId == itemId)
+            {
+                ClearSelectedItem();
+                ShowTip("MaxStation: 已取消物品筛选");
+                return;
+            }
+
+            // 样板槽位已经顶到上限（或上限尚未设定为 0）时，按各站自己的上限拉满；
+            // 否则把样板槽位的数字当作统一目标数量。
+            bool fillToCap = targetMax <= 0 || (sampleCap > 0 && targetMax >= sampleCap);
+            SelectedItemId = itemId;
+            SelectedItemMax = targetMax;
+            SelectedItemFillToCap = fillToCap;
+            SelectedItemName = GetItemName(itemId);
+            UpdateScopeButtonHighlight();
+            ShowTip("MaxStation: 已选 " + SelectedItemName + "，目标 " + (fillToCap ? "各站上限拉满" : targetMax.ToString())
+                + "；点范围按钮只设置该物品（再 Shift+点击该物品可取消）");
+        }
+
+        internal static void ClearSelectedItem()
+        {
+            if (SelectedItemId == 0)
+            {
+                return;
+            }
+
+            SelectedItemId = 0;
+            SelectedItemMax = 0;
+            SelectedItemFillToCap = false;
+            SelectedItemName = string.Empty;
+            UpdateScopeButtonHighlight();
+        }
+
+        private static string GetItemName(int itemId)
+        {
+            string name = null;
+            if (LDB.items != null)
+            {
+                ItemProto item = LDB.items.Select(itemId);
+                if (item != null)
+                {
+                    name = item.name;
+                }
+            }
+
+            if (string.IsNullOrEmpty(name))
+            {
+                return "物品#" + itemId;
+            }
+
+            return name;
+        }
+
+        private static void UpdateScopeButtonHighlight()
+        {
+            if (ScopeButtonRoot == null)
+            {
+                return;
+            }
+
+            ScopeLabelKeeper[] keepers = ScopeButtonRoot.GetComponentsInChildren<ScopeLabelKeeper>(true);
+            for (int i = 0; i < keepers.Length; i++)
+            {
+                ScopeLabelKeeper keeper = keepers[i];
+                if (keeper == null)
+                {
+                    continue;
+                }
+
+                if (SelectedItemId > 0)
+                {
+                    keeper.SetColor(new Color(1f, 0.82f, 0.2f, 1f));
+                }
+                else
+                {
+                    keeper.ResetColor();
+                }
+            }
+        }
+
         internal static void EnsureScopeButtons(UIControlPanelWindow window)
         {
             if (ScopeButtonRoot != null || window == null || window.filterPanel == null)
@@ -445,6 +572,7 @@ namespace MaxStation
             }
 
             ScopeButtonRoot = root;
+            UpdateScopeButtonHighlight();
             Log.LogInfo("Scope buttons created.");
         }
 
@@ -510,15 +638,32 @@ namespace MaxStation
 
         private static void OnScopeButtonClick(int scope)
         {
+            if (SelectedItemId > 0 && (SelectedItemMax > 0 || SelectedItemFillToCap))
+            {
+                MaxInScope(
+                    (MaxScope)scope,
+                    SelectedItemId,
+                    SelectedItemFillToCap ? RequestedMax : SelectedItemMax,
+                    SelectedItemFillToCap);
+                return;
+            }
+
             MaxAllInScope((MaxScope)scope);
         }
 
         internal static void MaxAllInScope(MaxScope scope)
         {
+            MaxInScope(scope, 0, RequestedMax, false);
+        }
+
+        internal static void MaxInScope(MaxScope scope, int filterItemId, int targetMax, bool fillToCap)
+        {
             if (Applying)
             {
                 return;
             }
+
+            int desired = fillToCap ? RequestedMax : targetMax;
 
             GameData data = GameMain.data;
             if (data == null)
@@ -627,14 +772,34 @@ namespace MaxStation
                                 continue;
                             }
 
+                            if (filterItemId > 0)
+                            {
+                                if (store.itemId != filterItemId)
+                                {
+                                    continue;
+                                }
+
+                                if (!fillToCap && store.max == desired)
+                                {
+                                    continue;
+                                }
+                            }
+
+                            int before = store.max;
                             transport.SetStationStorage(
                                 station.id,
                                 s,
                                 store.itemId,
-                                RequestedMax,
+                                filterItemId > 0 ? desired : RequestedMax,
                                 store.localLogic,
                                 store.remoteLogic,
                                 GameMain.mainPlayer);
+
+                            // 目标数量可能被游戏按该站上限 clamp；没有真正变化就不计数。
+                            if (filterItemId > 0 && station.storage[s].max == before)
+                            {
+                                continue;
+                            }
 
                             slotCount++;
                             changed = true;
@@ -653,6 +818,32 @@ namespace MaxStation
             }
 
             RefreshControlPanelScopeUI();
+
+            if (filterItemId > 0)
+            {
+                string itemName = SelectedItemName;
+                if (string.IsNullOrEmpty(itemName))
+                {
+                    itemName = GetItemName(filterItemId);
+                }
+
+                if (stationCount > 0)
+                {
+                    ShowTip("MaxStation: " + itemName + " × " + stationCount
+                        + " 个物流站 / " + slotCount + " 个槽位已"
+                        + (fillToCap ? "按各站上限拉满" : "设为 " + targetMax));
+                }
+                else
+                {
+                    ShowTip("MaxStation: 范围内没有需要设置的 " + itemName + " 槽位");
+                }
+
+                Log.LogInfo(
+                    "Item " + filterItemId + " scope " + scope + ": " + stationCount
+                    + " stations, " + slotCount + " slots -> "
+                    + (fillToCap ? "per-station cap" : targetMax.ToString()));
+                return;
+            }
 
             if (stationCount > 0)
             {
@@ -690,11 +881,9 @@ namespace MaxStation
                     continue;
                 }
 
-                int cap = GetCap(ui);
-                if (cap > 0)
-                {
-                    SetUiValue(ui.maxValueText, ui.maxSlider, cap);
-                }
+                // 按实际存储值刷新，兼容“只设置某一种物品”时其他槽位未被改动的显示。
+                StationStore store = ui.station.storage[ui.index];
+                SetUiValue(ui.maxValueText, ui.maxSlider, store.max);
             }
         }
 
@@ -810,6 +999,48 @@ namespace MaxStation
     {
         internal Text[] targets;
         internal string value;
+        private Color[] originalColors;
+
+        internal void SetColor(Color color)
+        {
+            if (targets == null)
+            {
+                return;
+            }
+
+            if (originalColors == null)
+            {
+                originalColors = new Color[targets.Length];
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    originalColors[i] = targets[i] != null ? targets[i].color : Color.white;
+                }
+            }
+
+            for (int i = 0; i < targets.Length; i++)
+            {
+                if (targets[i] != null)
+                {
+                    targets[i].color = color;
+                }
+            }
+        }
+
+        internal void ResetColor()
+        {
+            if (targets == null || originalColors == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < targets.Length; i++)
+            {
+                if (targets[i] != null)
+                {
+                    targets[i].color = originalColors[i];
+                }
+            }
+        }
 
         private void LateUpdate()
         {
@@ -846,7 +1077,8 @@ namespace MaxStation
 
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            if (!ctrl && !alt)
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            if (!ctrl && !alt && !shift)
             {
                 return true;
             }
@@ -857,15 +1089,20 @@ namespace MaxStation
                 UIStationStorage target = MaxStationPlugin.FindStorageBySlider(window, __instance);
                 if (target != null)
                 {
-                    MaxStationPlugin.Log.LogInfo("Station slider click: " + (ctrl ? "max all" : "max one"));
+                    MaxStationPlugin.Log.LogInfo(
+                        "Station slider click: " + (ctrl ? "max all" : (alt ? "max one" : "select item")));
 
                     if (ctrl)
                     {
                         MaxStationPlugin.MaxAll(window);
                     }
-                    else
+                    else if (alt)
                     {
                         MaxStationPlugin.MaxOne(target);
+                    }
+                    else
+                    {
+                        MaxStationPlugin.SelectItemForScope(target);
                     }
 
                     return false;
@@ -878,15 +1115,20 @@ namespace MaxStation
                 UIControlPanelStationStorage target = MaxStationPlugin.FindStorageBySlider(inspector, __instance);
                 if (target != null)
                 {
-                    MaxStationPlugin.Log.LogInfo("Control panel slider click: " + (ctrl ? "max all" : "max one"));
+                    MaxStationPlugin.Log.LogInfo(
+                        "Control panel slider click: " + (ctrl ? "max all" : (alt ? "max one" : "select item")));
 
                     if (ctrl)
                     {
                         MaxStationPlugin.MaxAll(inspector);
                     }
-                    else
+                    else if (alt)
                     {
                         MaxStationPlugin.MaxOne(target);
+                    }
+                    else
+                    {
+                        MaxStationPlugin.SelectItemForScope(target);
                     }
 
                     return false;

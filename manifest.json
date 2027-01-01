@@ -1,7 +1,9 @@
 {
   "name": "MaxStation",
-  "version_number": "1.0.6",
+  "version_number": "1.0.7",
   "website_url": "https://github.com/Serein-YuFeng/DSP-MaxStation",
-  "description": "Ctrl+F7 或 Ctrl+点击槽位上限滑条，一键拉满物流站货物上限；支持物流站窗口、总控面板，以及当前星球/星系/全星区范围批量拉满。",
-  "dependencies": []
+  "description": "Ctrl+F7 或 Ctrl+点击槽位上限滑条，一键拉满物流站货物上限；支持物流站窗口、总控面板、当前星球/星系/全星区范围拉满，以及 Shift+点击选定一种物品后按范围统一设置上限。",
+  "dependencies": [
+    "xiaoye97-BepInEx-5.4.17"
+  ]
 }
