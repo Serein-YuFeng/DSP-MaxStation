@@ -22,7 +22,7 @@ namespace MaxStation
     {
         public const string Guid = "com.maxstation.dsp";
         public const string Name = "MaxStation";
-        public const string Version = "1.0.5";
+        public const string Version = "1.0.6";
 
         internal static ConfigEntry<KeyboardShortcut> MaxAllKey;
         internal static ManualLogSource Log;
@@ -567,13 +567,17 @@ namespace MaxStation
                         continue;
                     }
 
-                    if (scope == MaxScope.Planet && planet.astroId != localPlanet.astroId)
+                    bool onLocalPlanet = localPlanet != null && planet.astroId == localPlanet.astroId;
+                    bool inLocalStar = localStar != null
+                        && planet.star != null
+                        && planet.star.astroId == localStar.astroId;
+
+                    if (scope == MaxScope.Planet && !onLocalPlanet && !inLocalStar)
                     {
                         continue;
                     }
 
-                    if (scope == MaxScope.System
-                        && (planet.star == null || planet.star.astroId != localStar.astroId))
+                    if (scope == MaxScope.System && !inLocalStar)
                     {
                         continue;
                     }
@@ -593,9 +597,20 @@ namespace MaxStation
                             continue;
                         }
 
-                        if (station.isCollector)
+                        // 当前星球范围：只取本星球的物流站，但同星系的轨道采集器也一并处理。
+                        if (scope == MaxScope.Planet)
                         {
-                            continue;
+                            if (station.isCollector)
+                            {
+                                if (!inLocalStar)
+                                {
+                                    continue;
+                                }
+                            }
+                            else if (!onLocalPlanet)
+                            {
+                                continue;
+                            }
                         }
 
                         if (station.storage == null)
