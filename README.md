@@ -1,7 +1,5 @@
 # MaxStation
 
-[GitHub 仓库](https://github.com/Serein-YuFeng/DSP-MaxStation)
-
 戴森球计划（Dyson Sphere Program）小 mod：一键把物流运输站里**所有已配置物品**的“货物上限”拉满，不用再一个个拖滑条；也可以只针对**某一种物品**，在当前星球 / 星系 / 全星区范围内批量设置上限。
 
 ## 功能
