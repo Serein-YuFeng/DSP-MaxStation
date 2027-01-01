@@ -22,7 +22,7 @@ namespace MaxStation
     {
         public const string Guid = "com.maxstation.dsp";
         public const string Name = "MaxStation";
-        public const string Version = "1.0.4";
+        public const string Version = "1.0.5";
 
         internal static ConfigEntry<KeyboardShortcut> MaxAllKey;
         internal static ManualLogSource Log;
@@ -47,8 +47,17 @@ namespace MaxStation
             "全星区拉满"
         };
 
-        // 范围按钮距离窗口底边的布局偏移：贴到底栏，与「信息/设置/运输/配对」同一高度带。
-        private const float ScopeButtonBottomOffset = 12f;
+        // 紧凑范围按钮：放在右下角「信息 / 设置 / 运输 / 配对」标签栏左侧的空位里，
+        // 与标签文字同一中线，不遮挡物流站列表和右侧统计区。
+        // 以下坐标单位为 Canvas 单位（按游戏内截图实测，1 单位 = 1 屏幕像素）。
+        private const float ScopeButtonWidth = 100f;
+        private const float ScopeButtonHeight = 26f;
+        private const float ScopeButtonGap = 4f;
+        private const int ScopeButtonFontSize = 15;
+        // 按钮组右边缘相对窗口中心的水平偏移：「信息」标签下划线起点在中心右侧约 468。
+        private const float ScopeButtonRightEdge = 460f;
+        // 按钮组底边距窗口底边的距离：垂直居中对齐标签行（标签文字中心距底边约 41）。
+        private const float ScopeButtonBottomOffset = 28f;
 
         private static GameObject ScopeButtonRoot;
 
@@ -397,11 +406,13 @@ namespace MaxStation
             root.transform.SetParent(window.transform, false);
 
             RectTransform rootRect = root.GetComponent<RectTransform>();
+            float buttonsWidth = ScopeButtonLabels.Length * ScopeButtonWidth
+                + (ScopeButtonLabels.Length - 1) * ScopeButtonGap;
             rootRect.anchorMin = new Vector2(0.5f, 0f);
             rootRect.anchorMax = new Vector2(0.5f, 0f);
-            rootRect.pivot = new Vector2(0.5f, 0f);
-            rootRect.anchoredPosition = new Vector2(0f, ScopeButtonBottomOffset);
-            rootRect.sizeDelta = new Vector2(720f, 40f);
+            rootRect.pivot = new Vector2(1f, 0f);
+            rootRect.anchoredPosition = new Vector2(ScopeButtonRightEdge, ScopeButtonBottomOffset);
+            rootRect.sizeDelta = new Vector2(buttonsWidth, ScopeButtonHeight);
             root.transform.SetAsLastSibling();
 
             for (int i = 0; i < ScopeButtonLabels.Length; i++)
@@ -418,11 +429,11 @@ namespace MaxStation
                 RectTransform rect = button.transform as RectTransform;
                 if (rect != null)
                 {
-                    rect.anchorMin = new Vector2(0.5f, 0.5f);
-                    rect.anchorMax = new Vector2(0.5f, 0.5f);
-                    rect.pivot = new Vector2(0.5f, 0.5f);
-                    rect.sizeDelta = new Vector2(220f, 36f);
-                    rect.anchoredPosition = new Vector2((i - 1) * 236f, 0f);
+                    rect.anchorMin = new Vector2(0f, 0f);
+                    rect.anchorMax = new Vector2(0f, 0f);
+                    rect.pivot = new Vector2(0f, 0.5f);
+                    rect.sizeDelta = new Vector2(ScopeButtonWidth, ScopeButtonHeight);
+                    rect.anchoredPosition = new Vector2(i * (ScopeButtonWidth + ScopeButtonGap), ScopeButtonHeight * 0.5f);
                 }
 
                 button.gameObject.SetActive(true);
@@ -464,6 +475,7 @@ namespace MaxStation
                 }
 
                 label.text = value;
+                label.fontSize = ScopeButtonFontSize;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 label.verticalOverflow = VerticalWrapMode.Overflow;
             }
